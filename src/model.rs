@@ -117,7 +117,7 @@ impl TetheredSystem {
                 + self.params.k_l * (state.l - self.params.l_k)
                 + self.params.k_v * state.v);
 
-        if tension < 0.0 { 0.0 } else { tension }
+        tension.max(0.01)
     }
 
     pub fn right_hand_side(&self, state: &State, t: f64) -> Result<State> {

@@ -1,12 +1,12 @@
 use std::sync::mpsc::{Receiver, Sender};
 
 use crate::{
-    app::{SimulationCmd, SimulationUpdate},
+    app::{SimulationCmd, SimulationEvent, SimulationUpdate},
     model::{State, TetheredSystem},
     rkf45::Rkf45Solver,
 };
 
-pub fn spawn_worker(rx_cmd: Receiver<SimulationCmd>, tx_update: Sender<SimulationUpdate>) {
+pub fn spawn_worker(rx_cmd: Receiver<SimulationCmd>, tx_event: Sender<SimulationEvent>) {
     std::thread::spawn(move || {
         let mut active_sim: Option<(TetheredSystem, State, Rkf45Solver, f64, f64)> = None; // t: f64, h: f64
         let mut paused = false;
@@ -31,20 +31,36 @@ pub fn spawn_worker(rx_cmd: Receiver<SimulationCmd>, tx_update: Sender<Simulatio
                 if !paused {
                     match solver.adaptive_step(system, state, *t, *h) {
                         Ok((next_state, h_used, h_next)) => {
+                            if next_state.v < -0.05 {
+                                let _ = tx_event.send(SimulationEvent::Error(format!(
+                                    "Simulation aborted at t = {:.3} s: dl/dt became negative ({:.6} m/s < 0).",
+                                    *t + h_used,
+                                    next_state.v
+                                )));
+                                active_sim = None;
+                                continue;
+                            }
+
                             *state = next_state;
                             *t += h_used;
                             *h = h_next;
 
                             let tension = system.tether_tension(state);
 
-                            let _ = tx_update.send(SimulationUpdate {
+                            let _ = tx_event.send(SimulationEvent::Update(SimulationUpdate {
                                 t: *t,
                                 state: *state,
                                 tension,
                                 h_used,
-                            });
+                            }));
                         }
-                        Err(_) => active_sim = None,
+                        Err(err) => {
+                            let _ = tx_event.send(SimulationEvent::Error(format!(
+                                "Simulation aborted at t = {:.3} s: {}",
+                                *t, err
+                            )));
+                            active_sim = None;
+                        }
                     }
                 }
             }

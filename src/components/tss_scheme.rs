@@ -2,6 +2,8 @@ use egui::Scene;
 
 use crate::{app::SimulationUpdate, components::settings::SettingsComponent};
 
+const CRITICAL_TENSION: f64 = 500.0;
+
 pub fn render(
     ui: &mut egui::Ui,
     frame: &mut eframe::Frame,
@@ -51,7 +53,7 @@ pub fn render(
                 let tension = history.last().map(|u| u.tension).unwrap_or(0.0);
                 let line_color = if tension == 0.0 {
                     egui::Color32::from_rgb(100, 149, 237)
-                } else if tension > 50.0 {
+                } else if tension > CRITICAL_TENSION {
                     egui::Color32::from_rgb(220, 20, 60)
                 } else {
                     egui::Color32::from_rgb(50, 205, 50)

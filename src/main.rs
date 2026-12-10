@@ -8,9 +8,9 @@ mod simulation_worker;
 
 fn main() -> eframe::Result<()> {
     let (tx_cmd, rx_cmd) = channel();
-    let (tx_update, rx_update) = channel();
+    let (tx_event, rx_event) = channel();
 
-    simulation_worker::spawn_worker(rx_cmd, tx_update);
+    simulation_worker::spawn_worker(rx_cmd, tx_event);
 
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("assets/png/icon.png"))
         .expect("Failed to load icon.");
@@ -23,6 +23,6 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "Tether Quart",
         native_options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc, tx_cmd, rx_update)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, tx_cmd, rx_event)))),
     )
 }

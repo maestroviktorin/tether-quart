@@ -1,6 +1,6 @@
 use egui::{Color32, RichText};
 use egui_file_dialog::FileDialog;
-use egui_plot::{Line, Plot, PlotPoints};
+use egui_plot::{Line, LineStyle, Plot, PlotPoints, VLine};
 use std::path::Path;
 
 use crate::{app::SimulationUpdate, components::common::process_error_window};
@@ -17,8 +17,7 @@ pub enum PlotVariable {
 }
 
 impl PlotVariable {
-    pub const ALL: &[Self] = &[
-        Self::T,
+    pub const Y_AXIS_ALL: &[Self] = &[
         Self::V,
         Self::L,
         Self::Omega,
@@ -39,6 +38,18 @@ impl PlotVariable {
         }
     }
 
+    pub fn axis_label(&self) -> &'static str {
+        match self {
+            Self::T => "t, s",
+            Self::V => "v, m/s",
+            Self::L => "l, m",
+            Self::Omega => "omega, rad/s",
+            Self::Theta => "theta, rad",
+            Self::Tension => "tension, N",
+            Self::HUsed => "h_used, s",
+        }
+    }
+
     pub fn get_value(&self, u: &SimulationUpdate) -> f64 {
         match self {
             Self::T => u.t,
@@ -55,20 +66,18 @@ impl PlotVariable {
 #[derive(Debug, Clone)]
 pub struct PlotComponent {
     pub id_source: String,
-    pub x_var: PlotVariable,
     pub y_var: PlotVariable,
 }
 
 impl PlotComponent {
     pub fn title(&self) -> String {
-        format!("{}({})", self.y_var.as_str(), self.x_var.as_str())
+        format!("{}(t)", self.y_var.as_str())
     }
 }
 
 pub struct PlotsComponent {
     pub plots: Vec<PlotComponent>,
     pub show_add_modal: bool,
-    pub new_plot_x: PlotVariable,
     pub new_plot_y: PlotVariable,
     plot_counter: usize,
     pub file_dialog: FileDialog,
@@ -79,15 +88,19 @@ pub struct PlotsComponent {
 impl Default for PlotsComponent {
     fn default() -> Self {
         Self {
-            plots: vec![PlotComponent {
-                id_source: "plot_1".to_string(),
-                x_var: PlotVariable::T,
-                y_var: PlotVariable::L,
-            }],
+            plots: vec![
+                PlotComponent {
+                    id_source: "plot_1".to_string(),
+                    y_var: PlotVariable::Tension,
+                },
+                PlotComponent {
+                    id_source: "plot_2".to_string(),
+                    y_var: PlotVariable::L,
+                },
+            ],
             show_add_modal: Default::default(),
-            new_plot_x: PlotVariable::T,
-            new_plot_y: PlotVariable::Tension,
-            plot_counter: 1,
+            new_plot_y: PlotVariable::V,
+            plot_counter: 2,
             file_dialog: FileDialog::new(),
             export_error_message: None,
             add_error_message: None,
@@ -100,6 +113,9 @@ pub fn render(
     _frame: &mut eframe::Frame,
     history: &[SimulationUpdate],
     plots: &mut PlotsComponent,
+    t1: f64,
+    t2: f64,
+    t3: f64,
 ) {
     enum Action {
         MoveUp(usize),
@@ -141,14 +157,47 @@ pub fn render(
 
                         let points: PlotPoints = history
                             .iter()
-                            .map(|u| [plot.x_var.get_value(u), plot.y_var.get_value(u)])
+                            .map(|u| [u.t, plot.y_var.get_value(u)])
                             .collect();
 
                         let line = Line::new(plot.title(), points);
 
                         Plot::new(&plot.id_source)
                             .height(200.0)
-                            .show(ui, |plot_ui| plot_ui.line(line));
+                            .x_axis_label(PlotVariable::T.axis_label())
+                            .y_axis_label(plot.y_var.axis_label())
+                            .show(ui, |plot_ui| {
+                                plot_ui.line(line);
+
+                                if plot.y_var == PlotVariable::Tension {
+                                    let section_points: PlotPoints = history
+                                        .iter()
+                                        .filter(|u| u.t >= t1 && u.t <= t2)
+                                        .map(|u| [u.t, u.tension])
+                                        .collect();
+
+                                    plot_ui.line(
+                                        Line::new("tension [t1, t2]", section_points)
+                                            .color(Color32::from_rgb(220, 60, 40))
+                                            .width(2.5),
+                                    );
+                                    plot_ui.vline(
+                                        VLine::new("t1", t1)
+                                            .color(Color32::from_rgb(100, 149, 237))
+                                            .style(LineStyle::dashed_dense()),
+                                    );
+                                    plot_ui.vline(
+                                        VLine::new("t2", t2)
+                                            .color(Color32::from_rgb(100, 149, 237))
+                                            .style(LineStyle::dashed_dense()),
+                                    );
+                                    plot_ui.vline(
+                                        VLine::new("t3", t3)
+                                            .color(Color32::from_rgb(100, 149, 237))
+                                            .style(LineStyle::dashed_dense()),
+                                    );
+                                }
+                            });
 
                         ui.add_space(10.0);
                     });
@@ -208,15 +257,20 @@ pub fn render(
 
                 let points_data: Vec<[f64; 2]> = history
                     .iter()
-                    .map(|u| [plot.x_var.get_value(u), plot.y_var.get_value(u)])
+                    .map(|u| [u.t, plot.y_var.get_value(u)])
                     .collect();
 
                 if let Err(err) = save_plot_to_png(
                     &path,
                     &plot.title(),
-                    plot.x_var.as_str(),
-                    plot.y_var.as_str(),
+                    PlotVariable::T.axis_label(),
+                    plot.y_var.axis_label(),
                     &points_data,
+                    if plot.y_var == PlotVariable::Tension {
+                        Some((t1, t2, t3))
+                    } else {
+                        None
+                    },
                 ) {
                     plots.export_error_message =
                         Some(format!("Failed to export the plot: {:?}", err));
@@ -237,6 +291,7 @@ fn save_plot_to_png(
     x_label: &str,
     y_label: &str,
     points: &[[f64; 2]],
+    t_section: Option<(f64, f64, f64)>,
 ) -> anyhow::Result<()> {
     use plotters::prelude::*;
 
@@ -278,7 +333,7 @@ fn save_plot_to_png(
         .margin(20)
         .x_label_area_size(50)
         .y_label_area_size(60)
-        .build_cartesian_2d(x_range, y_range)?;
+        .build_cartesian_2d(x_range, y_range.clone())?;
 
     chart
         .configure_mesh()
@@ -291,6 +346,33 @@ fn save_plot_to_png(
         points.iter().map(|p| (p[0], p[1])),
         &RGBColor(255, 0, 0),
     ))?;
+
+    if let Some((t1, t2, t3)) = t_section {
+        let section_color = RGBColor(100, 149, 237);
+        let highlight_color = RGBColor(220, 60, 40);
+
+        chart.draw_series(LineSeries::new(
+            points
+                .iter()
+                .filter(|p| p[0] >= t1 && p[0] <= t2)
+                .map(|p| (p[0], p[1])),
+            highlight_color.stroke_width(3),
+        ))?;
+
+        for (label, t_mark) in [("t1", t1), ("t2", t2), ("t3", t3)] {
+            chart.draw_series(DashedLineSeries::new(
+                vec![(t_mark, y_range.start), (t_mark, y_range.end)],
+                6,
+                4,
+                section_color.stroke_width(2),
+            ))?;
+            chart.draw_series(std::iter::once(Text::new(
+                label,
+                (t_mark, y_range.end - y_margin * 0.5),
+                ("monospace", 18).into_font().color(&section_color),
+            )))?;
+        }
+    }
 
     root.present()?;
     Ok(())
@@ -312,23 +394,12 @@ fn render_add_modal(plots: &mut PlotsComponent, ctx: &egui::Context) {
         .show(ctx, |ui| {
             ui.vertical(|ui| {
                 ui.horizontal(|ui| {
-                    ui.label("X-axis:");
-                    egui::ComboBox::from_id_salt("new_plot_x")
-                        .selected_text(plots.new_plot_x.as_str())
-                        .show_ui(ui, |ui| {
-                            PlotVariable::ALL.iter().for_each(|var| {
-                                ui.selectable_value(&mut plots.new_plot_x, *var, var.as_str());
-                            });
-                        });
-                });
-
-                ui.horizontal(|ui| {
                     ui.label("Y-axis:");
                     egui::ComboBox::from_id_salt("new_plot_y")
-                        .selected_text(plots.new_plot_y.as_str())
+                        .selected_text(plots.new_plot_y.axis_label())
                         .show_ui(ui, |ui| {
-                            PlotVariable::ALL.iter().for_each(|var| {
-                                ui.selectable_value(&mut plots.new_plot_y, *var, var.as_str());
+                            PlotVariable::Y_AXIS_ALL.iter().for_each(|var| {
+                                ui.selectable_value(&mut plots.new_plot_y, *var, var.axis_label());
                             });
                         });
                 });
@@ -344,22 +415,17 @@ fn render_add_modal(plots: &mut PlotsComponent, ctx: &egui::Context) {
                     }
 
                     if ui.button("Confirm").clicked() {
-                        let is_duplicate = plots
-                            .plots
-                            .iter()
-                            .any(|p| p.x_var == plots.new_plot_x && p.y_var == plots.new_plot_y);
+                        let is_duplicate = plots.plots.iter().any(|p| p.y_var == plots.new_plot_y);
 
                         if is_duplicate {
                             plots.add_error_message = Some(format!(
-                                "Plot {}({}) already exists.",
+                                "Plot {}(t) already exists.",
                                 plots.new_plot_y.as_str(),
-                                plots.new_plot_x.as_str()
                             ));
                         } else {
                             plots.plot_counter += 1;
                             plots.plots.push(PlotComponent {
                                 id_source: format!("plot_{:?}", plots.plot_counter),
-                                x_var: plots.new_plot_x,
                                 y_var: plots.new_plot_y,
                             });
                             plots.show_add_modal = false;

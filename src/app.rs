@@ -35,6 +35,12 @@ pub struct SimulationUpdate {
     pub h_used: f64,
 }
 
+#[derive(Debug)]
+pub enum SimulationEvent {
+    Update(SimulationUpdate),
+    Error(String),
+}
+
 #[derive(Debug, PartialEq, Clone, Copy, Default)]
 pub enum Tab {
     #[default]
@@ -48,8 +54,9 @@ pub struct App {
     settings: SettingsComponent,
     plots: PlotsComponent,
     simulation_state: SimulationState,
+    simulation_error: Option<String>,
     tx_cmd: Sender<SimulationCmd>,
-    rx_update: Receiver<SimulationUpdate>,
+    rx_event: Receiver<SimulationEvent>,
     pub history: Vec<SimulationUpdate>,
 }
 
@@ -57,7 +64,7 @@ impl App {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         tx_cmd: Sender<SimulationCmd>,
-        rx_update: Receiver<SimulationUpdate>,
+        rx_event: Receiver<SimulationEvent>,
     ) -> Self {
         let mut visuals = egui::Visuals::light();
         visuals.window_corner_radius = 4.0.into();
@@ -69,8 +76,9 @@ impl App {
             settings: SettingsComponent::default(),
             plots: PlotsComponent::default(),
             simulation_state: SimulationState::default(),
+            simulation_error: None,
             tx_cmd,
-            rx_update,
+            rx_event,
             history: Vec::new(),
         }
     }
@@ -95,8 +103,14 @@ impl eframe::App for App {
 }
 
 fn dashboard(app: &mut App, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-    while let Ok(update) = app.rx_update.try_recv() {
-        app.history.push(update);
+    while let Ok(event) = app.rx_event.try_recv() {
+        match event {
+            SimulationEvent::Update(update) => app.history.push(update),
+            SimulationEvent::Error(err) => {
+                app.simulation_state = SimulationState::Stopped;
+                app.simulation_error = Some(err);
+            }
+        }
     }
 
     egui::Panel::left("settings_panel")
@@ -128,9 +142,19 @@ fn dashboard(app: &mut App, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
     egui::CentralPanel::default().show(ui, |ui| {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.take_available_space();
-            components::plots::render(ui, frame, &app.history, &mut app.plots);
+            components::plots::render(
+                ui,
+                frame,
+                &app.history,
+                &mut app.plots,
+                app.settings.config.t1,
+                app.settings.config.t2,
+                app.settings.config.t3,
+            );
         });
     });
+
+    components::common::process_error_window(ui, "Simulation Aborted", &mut app.simulation_error);
 
     if app.simulation_state == SimulationState::Running {
         ui.request_repaint();
