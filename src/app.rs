@@ -32,6 +32,7 @@ pub struct SimulationUpdate {
     pub t: f64,
     pub state: State,
     pub tension: f64,
+    pub thrust: f64,
     pub h_used: f64,
 }
 

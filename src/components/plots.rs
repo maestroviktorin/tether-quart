@@ -13,6 +13,7 @@ pub enum PlotVariable {
     Omega,
     Theta,
     Tension,
+    Thrust,
     HUsed,
 }
 
@@ -23,6 +24,7 @@ impl PlotVariable {
         Self::Omega,
         Self::Theta,
         Self::Tension,
+        Self::Thrust,
         Self::HUsed,
     ];
 
@@ -34,6 +36,7 @@ impl PlotVariable {
             Self::Omega => "omega",
             Self::Theta => "theta",
             Self::Tension => "tension",
+            Self::Thrust => "thrust",
             Self::HUsed => "h_used",
         }
     }
@@ -46,6 +49,7 @@ impl PlotVariable {
             Self::Omega => "omega, rad/s",
             Self::Theta => "theta, rad",
             Self::Tension => "tension, N",
+            Self::Thrust => "thrust, N",
             Self::HUsed => "h_used, s",
         }
     }
@@ -58,6 +62,7 @@ impl PlotVariable {
             Self::Omega => u.state.omega,
             Self::Theta => u.state.theta,
             Self::Tension => u.tension,
+            Self::Thrust => u.thrust,
             Self::HUsed => u.h_used,
         }
     }

@@ -46,11 +46,13 @@ pub fn spawn_worker(rx_cmd: Receiver<SimulationCmd>, tx_event: Sender<Simulation
                             *h = h_next;
 
                             let tension = system.tether_tension(state);
+                            let thrust = system.thrust_force(*t);
 
                             let _ = tx_event.send(SimulationEvent::Update(SimulationUpdate {
                                 t: *t,
                                 state: *state,
                                 tension,
+                                thrust,
                                 h_used,
                             }));
                         }
